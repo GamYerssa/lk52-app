@@ -870,7 +870,8 @@ export default function App() {
   }
 
   const currentCustomList = groupLists.find((l) => l.id === activeListId) || groupLists[0];
-// === КОНЕЦ ЧАСТИ 1 ===  return (
+// === КОНЕЦ ЧАСТИ 1 ===  
+  return (
     <div className="min-h-screen bg-[#0B0F19] text-gray-100 pb-24 font-sans select-none">
       {/* Верхня панель: Група + Семестри + Роль */}
       <div className="sticky top-0 z-20 bg-[#0B0F19]/95 backdrop-blur-md border-b border-gray-800/80 px-4 pt-3 pb-2.5">
