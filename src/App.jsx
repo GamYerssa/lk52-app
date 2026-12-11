@@ -6,9 +6,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
-  onSnapshot,
-  query,
-  orderBy
+  onSnapshot
 } from 'firebase/firestore';
 import {
   BookOpen,
@@ -49,7 +47,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-// ВПИШИ СЮДИ СВІЙ TELEGRAM USERNAME (без @, маленькими літерами)
 const ROOT_ADMIN_USERNAMES = ['calverique'];
 
 const GROUPS = [
@@ -86,6 +83,7 @@ export default function App() {
   const [customLists, setCustomLists] = useState([]);
   const [allProgress, setAllProgress] = useState({});
   const [loading, setLoading] = useState(true);
+  const [membersLoaded, setMembersLoaded] = useState(false);
 
   const [localNotes, setLocalNotes] = useState(() => {
     try {
@@ -103,7 +101,6 @@ export default function App() {
     localStorage.setItem('uniflow_group', activeGroup);
   }, [activeGroup]);
 
-  // Ініціалізація Telegram WebApp
   useEffect(() => {
     const tg = window.Telegram?.WebApp;
     if (tg) {
@@ -121,34 +118,40 @@ export default function App() {
     }
   }, []);
 
-  // Підписка на колекції Firestore
   useEffect(() => {
-    let loadedFlags = { sem: false, mem: false };
-    const checkReady = () => {
-      if (loadedFlags.sem && loadedFlags.mem) setLoading(false);
-    };
+    const fallbackTimer = setTimeout(() => setLoading(false), 3000);
 
-    const unsubSem = onSnapshot(query(collection(db, 'semesters'), orderBy('order', 'asc')), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, group: 'lk52', ...d.data() }));
-      if (list.length === 0) {
-        setDoc(doc(db, 'semesters', 'sem-3'), {
-          group: 'lk52',
-          name: '3 семестр',
-          startDate: '2026-09-01',
-          order: 1
-        });
-        setDoc(doc(db, 'semesters', 'sem-lk51-3'), {
-          group: 'lk51',
-          name: '3 семестр',
-          startDate: '2026-09-01',
-          order: 1
-        });
-      } else {
-        setSemesters(list);
+    const unsubSem = onSnapshot(
+      collection(db, 'semesters'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, group: 'lk52', ...d.data() }))
+          .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+        if (list.length === 0) {
+          setDoc(doc(db, 'semesters', 'sem-3'), {
+            group: 'lk52',
+            name: '3 семестр',
+            startDate: '2026-09-01',
+            order: 1
+          });
+          setDoc(doc(db, 'semesters', 'sem-lk51-3'), {
+            group: 'lk51',
+            name: '3 семестр',
+            startDate: '2026-09-01',
+            order: 1
+          });
+        } else {
+          setSemesters(list);
+        }
+        setLoading(false);
+        clearTimeout(fallbackTimer);
+      },
+      () => {
+        setLoading(false);
+        clearTimeout(fallbackTimer);
       }
-      loadedFlags.sem = true;
-      checkReady();
-    });
+    );
 
     const unsubSubj = onSnapshot(collection(db, 'subjects'), (snap) => {
       setSubjects(snap.docs.map((d) => ({ id: d.id, group: 'lk52', ...d.data() })));
@@ -162,14 +165,20 @@ export default function App() {
       setSchedule(snap.docs.map((d) => ({ id: d.id, group: 'lk52', ...d.data() })));
     });
 
-    const unsubMembers = onSnapshot(collection(db, 'members'), (snap) => {
-      setMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      loadedFlags.mem = true;
-      checkReady();
-    });
+    const unsubMembers = onSnapshot(
+      collection(db, 'members'),
+      (snap) => {
+        setMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setMembersLoaded(true);
+      },
+      () => setMembersLoaded(true)
+    );
 
-    const unsubLists = onSnapshot(query(collection(db, 'lists'), orderBy('order', 'asc')), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, group: 'lk52', ...d.data() }));
+    const unsubLists = onSnapshot(collection(db, 'lists'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, group: 'lk52', ...d.data() }))
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+
       if (!list.some((l) => l.id === 'group-list')) {
         setDoc(doc(db, 'lists', 'group-list'), {
           group: 'lk52',
@@ -200,6 +209,7 @@ export default function App() {
     });
 
     return () => {
+      clearTimeout(fallbackTimer);
       unsubSem();
       unsubSubj();
       unsubTasks();
@@ -210,9 +220,8 @@ export default function App() {
     };
   }, []);
 
-  // Безпечна реєстрація користувача БЕЗ перезапису ролей (фікс скидання редактора)
   useEffect(() => {
-    if (loading || !tgUser.id || tgUser.id === 'local-admin') return;
+    if (!membersLoaded || !tgUser.id || tgUser.id === 'local-admin') return;
 
     const uname = (tgUser.username || '').toLowerCase();
     const isRoot = ROOT_ADMIN_USERNAMES.includes(uname);
@@ -264,7 +273,7 @@ export default function App() {
       },
       { merge: true }
     );
-  }, [loading, tgUser, members]);
+  }, [membersLoaded, tgUser, members]);
 
   const realRole = useMemo(() => {
     const uname = (tgUser.username || '').toLowerCase();
@@ -314,7 +323,6 @@ export default function App() {
   const [newListTitle, setNewListTitle] = useState('');
   const [listItemForm, setListItemForm] = useState({ number: '', fullName: '', extra: '', tgUsername: '' });
 
-  // Фільтрація даних виключно за обраною групою (ЛК-52 або ЛК-51)
   const groupSemesters = useMemo(
     () => semesters.filter((s) => (s.group || 'lk52') === activeGroup),
     [semesters, activeGroup]
@@ -324,7 +332,6 @@ export default function App() {
     [customLists, activeGroup]
   );
 
-  // Автовибір першого семестру при зміні групи
   useEffect(() => {
     if (groupSemesters.length === 0) {
       setActiveSemesterId('');
@@ -337,7 +344,6 @@ export default function App() {
     }
   }, [groupSemesters, activeSemesterId]);
 
-  // Автовибір головного списку при зміні групи
   useEffect(() => {
     if (groupLists.length === 0) {
       setActiveListId('');
@@ -378,7 +384,6 @@ export default function App() {
   const userBonuses = myProgressDoc.bonuses || {};
   const userExams = myProgressDoc.exams || {};
 
-  // Автовизначення 1-го або 2-го тижня за датою старту семестру
   useEffect(() => {
     if (!activeSemester || weekAutoSet) return;
     if (activeSemester.startDate) {
@@ -643,7 +648,8 @@ export default function App() {
     );
     setModal(null);
   };
-    const handleAddEditorByUsername = async (e) => {
+
+  const handleAddEditorByUsername = async (e) => {
     e.preventDefault();
     const clean = newEditorUsername.trim().replace(/^@/, '').toLowerCase();
     if (!clean) return;
@@ -787,8 +793,7 @@ export default function App() {
   }
 
   const currentCustomList = groupLists.find((l) => l.id === activeListId) || groupLists[0];
-
-  return (
+    return (
     <div className="min-h-screen bg-[#0B0F19] text-gray-100 pb-24 font-sans select-none">
       {/* Верхня панель: Перемикач групи + Семестри + Статус ролі */}
       <div className="sticky top-0 z-20 bg-[#0B0F19]/95 backdrop-blur-md border-b border-gray-800/80 px-4 pt-3 pb-2.5">
@@ -1051,7 +1056,8 @@ export default function App() {
             </div>
           </div>
         )}
-                {/* ================= ВКЛАДКА 2: ПРЕДМЕТИ ================= */}
+
+        {/* ================= ВКЛАДКА 2: ПРЕДМЕТИ ================= */}
         {activeTab === 'subjects' && !selectedSubject && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -1076,7 +1082,7 @@ export default function App() {
             ) : (
               semSubjects.map((subj) => {
                 const st = calcSubjectStats(subj);
-                const maxPossible = subj.controlType === 'exam' ? 100 : 100;
+                const maxPossible = 100;
                 const pct = Math.min(100, Math.round((st.finalTotal / maxPossible) * 100));
 
                 return (
@@ -1372,7 +1378,6 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Локальна нотатка студента */}
                             <div className="mt-2.5">
                               <div className="flex items-center gap-1 text-[11px] text-gray-500 mb-1">
                                 <StickyNote size={11} /> Моя нотатка (зберігається локально):
@@ -1461,7 +1466,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Дні тижня */}
             <div className="grid grid-cols-6 gap-1.5">
               {DAYS_UA.map((d) => (
                 <button
